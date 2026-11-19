@@ -383,6 +383,33 @@ local({
 })
 med_long <- select(med_long, -se_blank_unconfirmed)
 
+# Stop-item exclusion (owner ruling 2026-11-19; STOP_EXCLUDED_DRUGS and the
+# reason in lib/15.stop_exclusion.r). For trazodone and doxepin the stop item
+# was not shown for most records with side effects ticked (a survey
+# display-logic fault), while the designed zeros of their records without side
+# effects survive, so their known stop status is biased towards 0. Both stopping
+# columns are set to missing on every record of these drugs, the n_se = 0
+# records included, so they are in no analysis of stopping: not in the
+# discontinuation proportion (`intolerance`, below), not in the within/between
+# stopping terms, and not in any model with stopping as outcome or predictor.
+# Applied after the zero-rule check above, which compares the two codings as
+# derived. The munge stops below (after the scope filter) unless the raw stop
+# item still marks exactly these drugs.
+local({
+  hit <- med_long$medication %in% STOP_EXCLUDED_DRUGS
+  before <- table(factor(med_long$stopped_due_to_se[hit], levels = c(0, 1)), useNA = "always")
+  med_long <<- apply_stop_exclusion(med_long, drug_col = "medication")
+  stopifnot(
+    all(is.na(med_long$stopped_due_to_se[hit])), all(is.na(med_long$stopped_due_to_se_zero[hit])),
+    !any(is.na(med_long$stopped_due_to_se[!hit]) & !is.na(med_long$n_se[!hit]) & med_long$n_se[!hit] == 0)
+  )
+  message(
+    "stop exclusion (ruling 2026-11-19): ", paste(STOP_EXCLUDED_DRUGS, collapse = ", "), ": ", sum(hit),
+    " taken-drug rows set to missing stop status (were ", before[["0"]], " not stopped, ", before[["1"]],
+    " stopped, ", before[[3]], " missing), before the scope filter."
+  )
+})
+
 # Start age & cumulative medication count. Start age orders a participant's
 # medications. Ages outside 5-100 are invalid; a taken medication without a
 # valid start age is placed at the participant's last valid age.
@@ -445,7 +472,9 @@ med_person <- tibble(person_id = takers) %>%
         # numerator is the drugs stopped because of side effects, the
         # denominator the drugs with a known status, so a drug whose status is
         # unknown is in neither. It used to count every taken drug in the
-        # denominator. Missing when no drug has a known status.
+        # denominator. Missing when no drug has a known status. The drugs
+        # excluded from stopping (trazodone, doxepin; ruling 2026-11-19,
+        # applied above) have an unknown status, so they are in neither too.
         intolerance = if (any(!is.na(stopped_due_to_se))) {
           sum(stopped_due_to_se == 1, na.rm = TRUE) / sum(!is.na(stopped_due_to_se))
         } else {
@@ -616,6 +645,30 @@ in_scope <- covariates %>%
   ) %>%
   select(-depression_and_anxiety)
 
+# Guard for the stop-item exclusion (lib/15.stop_exclusion.r): recomputed from
+# the raw stop item on the analysed records (taken-drug rows of the people in
+# scope, both surveys pooled), the rule must mark exactly STOP_EXCLUDED_DRUGS:
+# more than 15% of a drug's side-effect-ticked records without a stop answer,
+# on at least 20 such records (the floor keeps small drugs such as
+# isocarboxazid, 1 of 3, out). Stops naming the drugs otherwise.
+local({
+  rec <- taken %>%
+    filter(person_id %in% in_scope$person_id) %>%
+    transmute(drug, n_se_ticked = rowSums(across(all_of(se_items), is_tick)), stopped)
+  tab <- stop_item_unanswered(rec)
+  check_stop_exclusion(tab)
+  ex <- tab[tab$drug %in% STOP_EXCLUDED_DRUGS, ]
+  rest <- tab[!tab$drug %in% STOP_EXCLUDED_DRUGS & tab$se_records >= STOP_EXCLUSION_RULE$min_records, ]
+  message(
+    "stop exclusion guard: side-effect-ticked records without a stop answer, ",
+    paste(sprintf("%s %d of %d (%.1f%%)", ex$drug, ex$no_stop_answer, ex$se_records, 100 * ex$share),
+      collapse = ", "),
+    "; highest other drug with at least ", STOP_EXCLUSION_RULE$min_records, " such records ",
+    sprintf("%s %.1f%%", rest$drug[1], 100 * rest$share[1]), "; threshold ",
+    100 * STOP_EXCLUSION_RULE$min_unanswered_share, "%. OK"
+  )
+})
+
 # ==============================================================================
 # FRAMES
 # ==============================================================================
@@ -659,7 +712,8 @@ dat <- static_dat %>%
     # because of side effects, scaled per 10 percentage points (0-10), so its
     # odds ratio is per extra 10% of antidepressants stopped (user rulings
     # 2026-11-09; it used to be cut into three equal-width bands, and its
-    # denominator used to be every taken drug).
+    # denominator used to be every taken drug). Trazodone and doxepin are in
+    # neither part (stop-item exclusion, ruling 2026-11-19).
     intolerance = intolerance * 10,
     first_imprv = factor(first_imprv, levels = 0:5, ordered = TRUE)
   ) %>%
