@@ -12,8 +12,10 @@
 # with the table footnotes, so they can be checked without fitting.
 #
 # A. Table 2: reported effectiveness by stopping because of side effects, per
-#    medication, from `dat_long`, with unknown values kept as their own row
-#    and column; and two derived proportions with participant cluster-bootstrap
+#    medication, from `dat_long` less the drugs excluded from every analysis
+#    of stopping (STOP_EXCLUDED_DRUGS, left out entirely, owner ruling
+#    2026-11-19), with unknown values kept as their own row and column; and
+#    two derived proportions with participant cluster-bootstrap
 #    95% CIs. The table and its footnote are for the sample overall (no survey
 #    cohort in main-text tables, ruling 2026-11-11); the by-cohort counts and
 #    proportions are still computed, checked and written as number keys.
@@ -48,8 +50,8 @@
 #    and covariance, so it is not refitted.
 #
 # Checks (the run stops if one fails): the cross-table margins equal the rows
-# of `dat_long` by cohort and the medication counts in
-# manuscript-numbers-current.md; every predicted contrast has the sign of its
+# of `dat_long` by cohort, less the left-out stop-excluded drugs, and the
+# medication counts in manuscript-numbers-current.md less the same rows; every predicted contrast has the sign of its
 # odds ratio in the cached adjusted table (Tables 4a and 4d); before that, the
 # refitted effectiveness models must reproduce Table 4a's N, odds ratios and
 # CIs (to two decimals).
@@ -103,7 +105,19 @@ EFF_LEVELS <- c("0" = "Not at all", "1" = "Moderately", "2" = "Very well")
 STOP_LEVELS <- c("0" = "Not stopped", "1" = "Stopped")
 UNKNOWN <- "Unknown"
 
-cross <- dat_long %>%
+# Owner ruling 2026-11-19: the medications of the drugs excluded from every
+# analysis of stopping (lib/15.stop_exclusion.r; their stop status is missing
+# by construction) are left out of Table 2 rather than shown as Unknown.
+stop_excluded <- as.character(dat_long$medication) %in% STOP_EXCLUDED_DRUGS
+excluded_by_group <- c(
+  Overall = sum(stop_excluded),
+  vapply(cohorts, function(g) sum(stop_excluded & dat_long$cohort == g), integer(1))
+)
+rows_by_group <- c(
+  Overall = nrow(dat_long),
+  vapply(cohorts, function(g) sum(dat_long$cohort == g), integer(1))
+)
+cross <- dat_long[!stop_excluded, ] %>%
   transmute(
     ID, cohort,
     eff = factor(coalesce(unname(EFF_LEVELS[as.character(effectiveness)]), UNKNOWN),
@@ -128,8 +142,9 @@ cross_block <- function(i) {
 }
 cross_blocks <- map(groups, cross_block)
 
-# Check: the margins are the rows of dat_long, by cohort, and the medication
-# counts src/05.manuscript_numbers.r reports.
+# Check: the margins are the rows of dat_long less the left-out drugs, by
+# cohort, and the medication counts src/05.manuscript_numbers.r reports less
+# the same rows.
 numbers_current <- file.path(docs_dir, "manuscript-numbers-current.md")
 reported <- if (file.exists(numbers_current)) {
   l <- readLines(numbers_current)
@@ -146,15 +161,18 @@ for (g in names(cross_blocks)) {
   margin <- sum(cnt["Total", ])
   stopifnot(
     "row margins do not add up" = sum(cnt[rownames(cnt) != "Total", ]) == margin,
-    "cross-table total differs from dat_long" = margin == length(groups[[g]])
+    "cross-table total differs from dat_long less the stop-excluded drugs" =
+      margin == rows_by_group[[g]] - excluded_by_group[[g]]
   )
   k <- cohort_key(g)
   if (k %in% names(reported)) {
-    if (margin != reported[[k]]) {
-      stop("Cross-table total for ", g, " (", margin, ") differs from medication_observations_dat_long_", k,
+    if (margin + excluded_by_group[[g]] != reported[[k]]) {
+      stop("Cross-table total for ", g, " (", margin, ") plus the ", excluded_by_group[[g]],
+        " left-out stop-excluded rows differs from medication_observations_dat_long_", k,
         " in ", numbers_current, " (", reported[[k]], ")")
     }
-    message("  check: ", g, " margin ", commafy(margin), " = medication_observations_dat_long_", k)
+    message("  check: ", g, " margin ", commafy(margin), " + ", commafy(excluded_by_group[[g]]),
+      " left out = medication_observations_dat_long_", k)
   } else {
     warning("No medication_observations_dat_long_", k, " in ", numbers_current, "; margin checked against dat_long only")
   }
@@ -197,14 +215,22 @@ for (r in seq_len(nrow(derived))) {
     paste0(x$text, ", ", x$group, "; of medications with a known stop status, from ", commafy(x$n_id),
       " participants; 95% CI: participant cluster bootstrap (", commafy(N_CLUSTER_BOOT), " resamples, percentile)"))
 }
+left_out_text <- paste0("rows of `dat_long` less the ", paste(sort(STOP_EXCLUDED_DRUGS), collapse = " and "),
+  " rows, which Table ", CLINICAL_TABLE_NUMBERS[["cross"]], " leaves out")
 for (g in names(cross_blocks)) {
   cnt <- attr(cross_blocks[[g]], "counts")
+  sec <- if (g == "Overall") CROSS_SECTION else REF_SECTION
+  add(sec, paste0("cross_medications_", cohort_key(g)), commafy(sum(cnt["Total", ])),
+    paste0("Medications in Table ", CLINICAL_TABLE_NUMBERS[["cross"]], ", ", g, " (", left_out_text, ")"))
+  add(sec, paste0("cross_left_out_stop_excluded_", cohort_key(g)), commafy(excluded_by_group[[g]]),
+    paste0("Medications left out of Table ", CLINICAL_TABLE_NUMBERS[["cross"]], ", ", g, ": rows of `dat_long` of ",
+      paste(sort(STOP_EXCLUDED_DRUGS), collapse = " and "), ", excluded from every analysis of stopping"))
   for (e in rownames(cnt)) for (s in colnames(cnt)) {
-    add(if (g == "Overall") CROSS_SECTION else REF_SECTION,
+    add(sec,
       paste0("cross_", cohort_key(e), "_", cohort_key(s), "_", cohort_key(g)),
       fmt_n_pct(cnt[e, s], sum(cnt[e, ])),
-      paste0("Medications (rows of `dat_long`), ", g, ": effectiveness ", e, ", ", s,
-        " (row %, of all medications with effectiveness ", e, ")"))
+      paste0("Medications (", left_out_text, "), ", g, ": effectiveness ", e, ", ", s,
+        " (row %, of the table's medications with effectiveness ", e, ")"))
   }
 }
 
@@ -217,7 +243,8 @@ cross_italic <- rep(FALSE, nrow(cross_body))
 derived_overall <- function(q) filter(derived, quantity == q, group == "Overall")$cell
 cross_foot <- cross_table_footnote(
   derived_overall("effective_stopped"), derived_overall("not_effective_not_stopped"), N_CLUSTER_BOOT,
-  excluded_rows = sum(dat_long$medication %in% STOP_EXCLUDED_DRUGS)
+  n_rows = sum(attr(cross_blocks[["Overall"]], "counts")["Total", ]),
+  excluded_rows = excluded_by_group[["Overall"]]
 )
 writeLines(
   html_table(cross_header, cross_body, cross_foot, italic_rows = cross_italic),

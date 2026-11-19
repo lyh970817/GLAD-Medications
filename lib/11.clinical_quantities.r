@@ -278,18 +278,21 @@ clinical_table_heading <- function(which) {
 
 # Table 2 footnote. `effective_stopped` and `not_effective_not_stopped` are the
 # overall cells of the two derived proportions ("k / n: est% [lo, hi]").
-# `excluded_rows` is the number of medications of the drugs excluded from the
-# analyses of stopping (lib/15.stop_exclusion.r), all in the Unknown column.
-cross_table_footnote <- function(effective_stopped, not_effective_not_stopped, n_boot, excluded_rows) {
+# `n_rows` is the number of medications in the table and `excluded_rows` the
+# number left out because their drug is excluded from the analyses of stopping
+# (lib/15.stop_exclusion.r; owner ruling 2026-11-19: left out of Table 2, not
+# shown as Unknown).
+cross_table_footnote <- function(effective_stopped, not_effective_not_stopped, n_boot, n_rows, excluded_rows) {
   paste0(
-    "Medications (rows of the longitudinal frame: participant x named antidepressant taken). Columns: stopped ",
+    "Medications (rows of the longitudinal frame: participant x named antidepressant taken). The table covers ",
+    formatC(n_rows, format = "d", big.mark = ","), " medication records after leaving out ",
+    paste(sort(STOP_EXCLUDED_DRUGS), collapse = " and "), " (",
+    formatC(excluded_rows, format = "d", big.mark = ","), " records). Columns: stopped ",
     "because of side effects. Cells: n (row %); the Total row gives the column distribution. Unknown: ",
     "effectiveness \"don't know\", not answered or not shown; stop status unknown because the number of ",
     "side effects is unknown (including a side-effect checklist displayed but left with nothing ticked and ",
     "without the \"No side effects\" box ticked) or the stop item was seen and not answered (a medication ",
-    "with no side effects counts as not stopped), or because the drug is ",
-    paste(sort(STOP_EXCLUDED_DRUGS), collapse = " or "), " (",
-    formatC(excluded_rows, format = "d", big.mark = ","), " medications, all in this column). ",
+    "with no side effects counts as not stopped). ",
     stop_exclusion_note(), " Of medications reported as working moderately or very well and with ",
     "a known stop status, stopped because of side effects: ", effective_stopped,
     ". Of medications reported as not working at all and with a known stop status, not stopped: ",
