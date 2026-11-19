@@ -5,6 +5,28 @@ reconstruct it from transcripts. Update this when the state changes.
 
 **As of 2026-07-27.**
 
+## Stop-item exclusion (branch `exclude-trazodone-doxepin-from-stopping`, 2026-11-19)
+
+Owner ruling 2026-11-19: trazodone and doxepin are removed from every analysis
+of stopping because of side effects and kept in everything else. A Qualtrics
+display-logic fault hid the stop item for these drugs when side effects were
+ticked, so their known stop status was biased towards "not stopped". The
+munge now sets both stopping columns to missing on their records and stops if
+the raw stop item no longer marks exactly these two drugs (details, rule and
+counts under "Contract changes" in `docs/analysis-pipeline.md`; constants in
+`lib/15.stop_exclusion.r`). In the drug-class set the SARI contrast is not
+estimable for stopping and is shown as such in S4b.
+
+**Not refitted yet.** `load.project()` runs and the frames have the same rows
+and participants (33,401 / 11,104). The next `src/02` run refits the 103 GLMM
+sets that involve stopping (7 of them ordinal) and the three per-participant
+effectiveness families, and `src/06` refits one Table 5 model; everything else
+is reused from the caches (see "Cache behaviour" in
+`docs/analysis-pipeline.md`). Expected run time on the desktop with 5 workers:
+roughly 5.5 to 8 hours for `src/02` (the families run one after the other, each
+bounded by its one ordinal fit; the drug-identity one alone took about 3 h on
+2026-11-13), plus about 30-45 minutes for `src/06`.
+
 ## Migration to the ilovedata extracts (branch `ilovedata-migration`, 2026-11-06)
 
 The frames are now built from the ilovedata pipeline for two cohorts, Baseline

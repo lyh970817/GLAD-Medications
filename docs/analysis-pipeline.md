@@ -130,7 +130,35 @@ sensitivity set").
   stop item's own status; missing where `n_se` is missing (so also on a blank
   checklist without the "No side effects" tick); otherwise the answer, and
   missing when the item was seen and not answered. Known on 27,436 `dat_long`
-  rows (zero rule 30,709).
+  rows (zero rule 30,709) before the stop-item exclusion below, 27,300 (zero
+  rule 30,487) after it.
+- **Stop-item exclusion (owner ruling 2026-11-19).** Trazodone and doxepin
+  are removed from every analysis of stopping because of side effects; they
+  stay in everything else. Reason: a Qualtrics display-logic fault meant the
+  stop item was not shown for trazodone (standalone survey, mostly 2018-19;
+  SA8 sign-up always) and doxepin (always) when side effects were ticked. A
+  "stopped" can only come from a record with side effects ticked, while the
+  designed zeros of the no-side-effect records survive, so their known stop
+  status was biased towards 0 (trazodone 25.6% stopped of known against 46.4%
+  of answered stop items). Rule for "affected": more than 15% of a drug's
+  side-effect-ticked records have no stop answer, on at least 20 such records,
+  over the analysed records of both surveys (trazodone 277 of 346, doxepin 23
+  of 23; next highest dosulepin 9.1%; nortriptyline 15 of 195 stays). The list
+  and the rule are `STOP_EXCLUDED_DRUGS` / `STOP_EXCLUSION_RULE` in
+  `lib/15.stop_exclusion.r`. The munge sets `stopped_due_to_se` and
+  `stopped_due_to_se_zero` to missing on every record of these drugs (n_se = 0
+  records included; 547 `dat_long` rows, of which 136 had a known status), so
+  they drop out of `intolerance` (numerator and denominator), the
+  within/between stopping terms, every model with stopping as outcome or
+  predictor (by missingness; the N columns show it) and the descriptive
+  counts. A munge guard recomputes the rule from the raw stop item and stops,
+  naming the drugs, if the affected set is no longer exactly the listed one.
+  Effect on snapshot2: `intolerance` changes for 69 participants and becomes
+  missing for 4 (known for 10,685). In the drug-class set the SARI dummy
+  (trazodone is the only SARI) has no observation in any model with stopping
+  as outcome or predictor, so `src/02` drops it there
+  (`drop_empty_class_terms()`, `lib/10.drug_class.r`) and S4b shows "SARI vs
+  SSRI" as not estimable; see "Cache behaviour" for what is refitted.
 - `intolerance` (rulings 2026-11-09) enters the models as the raw proportion
   of the participant's antidepressants stopped because of side effects,
   multiplied by 10, so its odds ratio is per extra 10% of antidepressants
@@ -380,6 +408,17 @@ drug-class dummies (SSRI the reference) added to the covariates. Class is
   dummies as its **focal** set, adjusted for the usual covariates; the class
   contrasts ("Drug class: TCA vs SSRI", ...) are reported from it. So each
   outcome has one more set than in `glmm_models_cov`.
+- Since the stop-item exclusion (2026-11-19) trazodone, the only SARI, has no
+  known stop status, so the SARI dummy is all 0 in every model with stopping
+  as outcome or predictor (the 18 stopping-outcome sets and the two
+  effectiveness / remission sets on stopping within/between). `fit_family()`
+  takes a `prune_job` hook; for this family it is `drop_empty_class_terms()`,
+  which removes a class dummy with no observation among a set's complete cases
+  from its focal terms and covariates and records it as attribute
+  `not_estimable` on the result. Every other set's job, and so its cache key,
+  is unchanged. S4b (stopping) shows the SARI row as "not estimable", and the
+  S4 footnotes say where the indicator was left out; `src/05` writes
+  `class_stopped_due_to_side_effects_sari_vs_ssri` = "not estimable".
 - Reported in `results/glmm_medications_cov_class.xlsx` / `_sig_cov_class.xlsx`,
   in Supplementary Tables S4a–S4d of `src/04.manuscript_tables.r`
   (`supp_class_{1a,1c,2a,2d}.html`, main adjusted vs class-adjusted, numbering
@@ -515,7 +554,9 @@ It is the supplementary sensitivity analysis.
   values, to the frame the same set had in `glmm_models_cov` under the
   previous main rule (code up to `a3e15bd`), so its key is the same and the
   fits made for the previous main sets are reused; `GLMM_RECIPE_VERSION` was
-  not bumped. Checked on 2026-11-12 for all eight sets. This is also why
+  not bumped. Checked on 2026-11-12 for all eight sets (since the stop-item
+  exclusion of 2026-11-19 the four sets with stopping as outcome or predictor
+  have new frames and are refitted; the four others still hit). This is also why
   `apply_zero_se()` attaches no attribute: a tibble's `[` keeps custom
   attributes, so an attribute on the frame enters every set's data digest.
   (The strict-rule frame of 2026-11-11 carried one, `strict_se`, so the strict
@@ -712,7 +753,9 @@ from the cached result tables alone. Like `src/04` and `src/05` it takes
   table and its footnote have no cohort blocks; the by-cohort counts and
   proportions are number keys only); cells n (row %). Unknown keeps every
   missing value visible (effectiveness "don't know", unanswered or not shown;
-  stop status unknown with the number of side effects, or the item unanswered).
+  stop status unknown with the number of side effects, or the item unanswered,
+  or the drug excluded from stopping analyses: every trazodone and doxepin
+  medication, counted in the footnote, since 2026-11-19).
   Two derived proportions, over medications with a known stop status: of those
   that worked moderately or very well, the share stopped because of side
   effects; of those that did not work at all, the share not stopped. **Their
@@ -846,6 +889,29 @@ per-participant families once and restamps everything; until it has run,
 `src/03`-`06` refuse the cached families. A cached `glmm_models_cov_strict`
 (nothing writes it any more) is dropped from the session by `src/02` and can be
 deleted from `cache/`.
+
+**After the stop-item exclusion (2026-11-19)** the same mechanism catches every
+affected fit by itself; nothing has to be deleted and `FORCE_REFIT` must not be
+set (it would refit all 394 sets). Checked by a dry run that computes every
+`set_cache_path()` key with the new code on the frames before and after the
+exclusion against the main checkout's `cache/glmm_fits/` (fit_family()
+replaced by a key check, as in `logs/local-strict-refit-2026-11-12/dry_all.R`):
+before, 0 of 394 sets are missing; after, exactly the sets with
+`stopped_due_to_se` (or its within/between terms) as outcome, focal term or
+covariate are missing, 103 in all: unadjusted 20 of 78, adjusted 19 of 74,
+family history 18 of 70, drug class 20 of 78 (all 20 also lose the SARI dummy),
+cohort 20 of 78, drug identity 2 of 8, zero rule 4 of 8. Seven of them are
+ordinal (effectiveness on stopping within/between, one per family), the rest
+binomial. The per-participant families that read `intolerance` (`eff_models`,
+`eff_models_compete`, `eff_models_cohort`) get a new input digest and are
+refitted; the three `sef_*` families are reused. In `cache/clinical_fits/` the
+effectiveness ~ stopping within/between fit of Table 5 gets a new key (25,885
+rows instead of 26,000) and is refitted by `src/06`; the number-of-side-effects
+and severity fits are reused. Until `src/02` has run, `src/03`-`06` refuse
+every cached family (the `dat_long` and `dat` digests changed). So the
+procedure is the ordinary chain with `FORCE_REFIT=FALSE`, as in
+`logs/local-strict-refit-2026-11-12/chain.sh`. The superseded fit files stay in
+`cache/glmm_fits/` unused.
 
 **Namespace masking.** `plyr` is loaded after `dplyr` via `config/global.dcf`,
 so `plyr::mutate` masks `dplyr::mutate`. This silently broke numeric coercion
