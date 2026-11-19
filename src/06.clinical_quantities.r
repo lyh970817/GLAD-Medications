@@ -216,7 +216,8 @@ attr(cross_body, "counts") <- NULL
 cross_italic <- rep(FALSE, nrow(cross_body))
 derived_overall <- function(q) filter(derived, quantity == q, group == "Overall")$cell
 cross_foot <- cross_table_footnote(
-  derived_overall("effective_stopped"), derived_overall("not_effective_not_stopped"), N_CLUSTER_BOOT
+  derived_overall("effective_stopped"), derived_overall("not_effective_not_stopped"), N_CLUSTER_BOOT,
+  excluded_rows = sum(dat_long$medication %in% STOP_EXCLUDED_DRUGS)
 )
 writeLines(
   html_table(cross_header, cross_body, cross_foot, italic_rows = cross_italic),

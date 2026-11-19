@@ -110,9 +110,9 @@ apply_stop_exclusion <- function(data, drug_col = "medication", drugs = STOP_EXC
 # Footnote sentence for every table with stopping because of side effects as
 # outcome or predictor (src/04, src/06).
 stop_exclusion_note <- function(drugs = STOP_EXCLUDED_DRUGS) {
-  d <- paste(tools::toTitleCase(sort(drugs)), collapse = " and ")
+  d <- paste(sort(drugs), collapse = " and ")
   paste0(
-    d, " are excluded from every analysis of stopping because of side effects (as outcome, as predictor and ",
+    toupper(substring(d, 1, 1)), substring(d, 2), " are excluded from every analysis of stopping because of side effects (as outcome, as predictor and ",
     "in the treatment discontinuation proportion): for these drugs the survey did not show the stop item for ",
     "most medications with side effects, so their known stop status is biased towards not stopped. ",
     "They remain in all other analyses."

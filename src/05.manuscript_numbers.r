@@ -329,6 +329,12 @@ add_by_cohort("stopped_due_to_se_rows", dat_long, function(i) {
   x <- dat_long$stopped_due_to_se[i]
   pct_of(sum(x == 1, na.rm = TRUE), sum(!is.na(x)))
 }, "Rows stopped because of side effects (of rows with a known stop status)")
+# Stop-item exclusion (owner ruling 2026-11-19, lib/15.stop_exclusion.r):
+# every row of these drugs has a missing stop status by construction.
+add_by_cohort("stopped_due_to_se_excluded_rows", dat_long,
+  function(i) pct_of(sum(dat_long$medication[i] %in% STOP_EXCLUDED_DRUGS), length(i)),
+  paste0("Rows of `dat_long` excluded from every analysis of stopping because of side effects (",
+    paste(STOP_EXCLUDED_DRUGS, collapse = ", "), "; stop item not shown for most of their side-effect records; of all rows)"))
 
 se_bins <- list(0, 1, 2, 3, 4, 5:9, 10:30)
 names(se_bins) <- c("0", "1", "2", "3", "4", "5-9", "10 or more")
@@ -715,6 +721,21 @@ if (all(objects_present("glmm_models_cov_class"))) {
     for (term in class_terms) {
       r <- s[s$Parameter == term, ]
       contrast <- cohort_key(sub("^Drug class: ", "", term))
+      # A class with no observation for this outcome was dropped from its
+      # models by src/02 (attribute `not_estimable`; SARI for stopping, as
+      # trazodone is excluded from every analysis of stopping, ruling
+      # 2026-11-19).
+      if (!nrow(r)) {
+        dropped <- names(drug_class_labels())[drug_class_labels() == term] %in% attr(s, "not_estimable")
+        add(paste0("class_", cohort_key(dep), "_", contrast),
+          if (dropped) "not estimable" else "not fitted",
+          paste0(term, " on ", dep, if (dropped) {
+            ": no observation of the class among the model's complete cases (trazodone, the only SARI, is excluded from analyses of stopping), so the indicator was left out"
+          } else {
+            ": no estimate in the class-contrast set"
+          }))
+        next
+      }
       add(paste0("class_", cohort_key(dep), "_", contrast),
         paste0(r$Coeff_CI, ", p = ", fmt_p(r$p), if (!isTRUE(attr(s, "converged"))) " (convergence warning)" else ""),
         paste0(effect, " [95% CI], Bonferroni-corrected p (x4), for ", term, " on ", dep,

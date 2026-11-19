@@ -279,6 +279,14 @@ is_within_between_row <- function(parameter) {
   grepl("\\((within person|between persons)\\)$", parameter)
 }
 
+# " <note>" for a table with stopping because of side effects as outcome or
+# among its rows, "" otherwise: trazodone and doxepin are excluded from every
+# analysis of stopping (owner ruling 2026-11-19, lib/15.stop_exclusion.r). The
+# N columns already show the smaller complete-case samples.
+stop_note_for <- function(outcome, parameters) {
+  if (involves_stopping(outcome, parameters)) paste0(" ", stop_exclusion_note()) else ""
+}
+
 ADJUSTMENT_SETS <- c(
   glmm = "sex, starting age, cumulative medication count and PHQ-9",
   legacy = "sex, average starting age and the number of psychiatric diagnosis types in the immediate family"
@@ -470,6 +478,7 @@ for (spec in TABLES) {
   if (spec$family == "glmm" && any(is_within_between_row(tab$Parameter))) {
     foot <- paste0(foot, " ", WITHIN_BETWEEN_NOTE)
   }
+  foot <- paste0(foot, stop_note_for(spec$outcome, tab$Parameter))
 
   header <- c("Parameter", paste0(spec$effect, " [95% CI] (adjusted)"), "p (adjusted)")
   body <- select(tab, Parameter, estimate, pval)
@@ -581,6 +590,7 @@ supp_footnote <- function(tab, spec) {
     if (glmm) " (medication observations / participants)" else " (participants)", ". ",
     "–: adjustment covariate, so no adjusted estimate of its own.",
     if (glmm && any(is_within_between_row(tab$Parameter))) paste0(" ", WITHIN_BETWEEN_NOTE) else "",
+    stop_note_for(spec$outcome, tab$Parameter),
     if (any(tab$any_unconverged)) " †: the model reported a convergence warning." else "",
     if (sum(failed)) {
       paste0(
@@ -648,7 +658,42 @@ class_scope_note <- with(class_scope, paste0(
   " observations, ", commafy(participants_before), " participants)."
 ))
 
-class_supp_footnote <- function(tab, spec, n_max) {
+# The class dummies src/02 dropped from sets of one outcome because their class
+# had no observation there (attribute `not_estimable`, set by fit_family() via
+# drop_empty_class_terms(), lib/10.drug_class.r): the dummies and the number of
+# sets, and whether the class-contrast set itself lost them.
+class_not_estimable <- function(sets) {
+  ne <- map(sets, ~ if (is.null(.x)) NULL else attr(.x, "not_estimable"))
+  dummies <- unique(unlist(ne))
+  list(
+    dummies = dummies,
+    n_sets = sum(lengths(ne) > 0),
+    labels = unname(drug_class_labels()[dummies])
+  )
+}
+
+# "SARI vs SSRI": the contrast part of a class label.
+class_contrast_name <- function(label) sub("^Drug class: ", "", label)
+
+class_not_estimable_note <- function(ne, outcome) {
+  if (!length(ne$dummies)) {
+    return("")
+  }
+  stopping <- identical(outcome, "Stopped due to Side Effects")
+  paste0(
+    " ", paste(class_contrast_name(ne$labels), collapse = ", "), ": no observation in ",
+    if (stopping) {
+      "any model of this outcome, so the contrast is not estimable and the class indicator is left out of "
+    } else {
+      "the models with stopping because of side effects as predictor, so the class indicator is left out of "
+    },
+    "the covariates there (", ne$n_sets, if (ne$n_sets == 1) " model" else " models",
+    "): trazodone, the only SARI, is excluded from every ",
+    "analysis of stopping (stop item not shown for most of its medications with side effects)."
+  )
+}
+
+class_supp_footnote <- function(tab, spec, n_max, ne = list(dummies = character())) {
   failed <- attr(tab, "n_failed")
   paste0(
     "Sensitivity analysis by drug class. Left: the main adjusted longitudinal models (adjusted for ",
@@ -661,6 +706,8 @@ class_supp_footnote <- function(tab, spec, n_max) {
     "N is the complete-case sample of each model (medication observations / participants). ",
     "–: not estimated in that model.",
     if (any(is_within_between_row(tab$Parameter))) paste0(" ", WITHIN_BETWEEN_NOTE) else "",
+    class_not_estimable_note(ne, spec$outcome),
+    stop_note_for(spec$outcome, tab$Parameter),
     if (any(tab$any_unconverged)) " †: the model reported a convergence warning." else "",
     if (sum(failed)) {
       paste0(
@@ -695,7 +742,20 @@ if (length(family_missing$class)) {
       max(vapply(sets, function(x) if (is.null(x)) NA_real_ else as.numeric(attr(x, "n")[1]), numeric(1)), na.rm = TRUE),
       max(vapply(sets, function(x) if (is.null(x)) NA_real_ else as.numeric(attr(x, "n_id")), numeric(1)), na.rm = TRUE)
     )
-    foot <- class_supp_footnote(tab, spec, n_max)
+    # A class contrast with no observation for this outcome (SARI for stopping
+    # since the stop-item exclusion) keeps its row, marked not estimable, after
+    # the estimated contrasts.
+    ne <- class_not_estimable(sets)
+    missing_rows <- setdiff(clean_label(ne$labels), tab$Parameter)
+    if (length(missing_rows)) {
+      failed <- attr(tab, "n_failed")
+      tab <- bind_rows(tab, tibble(
+        Parameter = missing_rows, est_u = "–", p_u = "", n_u = "",
+        est_a = "not estimable", p_a = "", n_a = "", any_unconverged = FALSE
+      ))
+      attr(tab, "n_failed") <- failed
+    }
+    foot <- class_supp_footnote(tab, spec, n_max, ne)
     est <- paste0(spec$effect, " [95% CI]")
     header <- c("Parameter", paste("Adjusted", est), "p", "N", paste("Adjusted + drug class", est), "p", "N")
     body <- select(tab, Parameter, est_u, p_u, n_u, est_a, p_a, n_a)
@@ -762,6 +822,7 @@ cohort_supp_footnote <- function(tab, spec) {
     "N is the complete-case sample of each model (medication observations / participants). ",
     "–: not estimated in that model.",
     if (any(is_within_between_row(tab$Parameter))) paste0(" ", WITHIN_BETWEEN_NOTE) else "",
+    stop_note_for(spec$outcome, tab$Parameter),
     if (any(tab$any_unconverged)) " †: the model reported a convergence warning." else "",
     if (sum(failed)) {
       paste0(
@@ -851,6 +912,7 @@ if (length(family_missing$cohort_legacy)) {
       "The mean number of side effects, the side-effect severity rating and treatment discontinuation were each ",
       "fitted separately (one model per measure) for the three effectiveness outcomes. ",
       "N is the complete-case sample of each model (participants). –: not estimated in that model.",
+      stop_note_for(NULL, tab$Parameter),
       if (any(tab$any_unconverged)) " †: the model reported a convergence warning." else "",
       if (sum(failed)) {
         paste0(
@@ -957,6 +1019,7 @@ if (length(family_missing$drug)) {
       "Bonferroni-corrected for the four longitudinal outcomes (x4). ",
       "N is the complete-case sample of each model (medication observations / participants). ",
       WITHIN_BETWEEN_NOTE,
+      stop_note_for(NULL, tab$Parameter),
       if (any(tab$any_unconverged)) " †: the model reported a convergence warning." else "",
       if (sum(failed)) {
         paste0(" Not shown: ", failed[["adjusted"]], " drug-adjusted predictor set(s) that could not be fitted.")
@@ -1057,6 +1120,7 @@ if (length(family_missing$zero)) {
       "effectiveness); p values are Bonferroni-corrected for the four longitudinal outcomes (x4). ",
       "N is the complete-case sample of each model (medication observations / participants). ",
       WITHIN_BETWEEN_NOTE,
+      stop_note_for(NULL, tab$Parameter),
       if (any(tab$any_unconverged)) " †: the model reported a convergence warning." else "",
       if (sum(failed)) {
         paste0(" Not shown: ", failed[["adjusted"]], " zero-rule predictor set(s) that could not be fitted.")
