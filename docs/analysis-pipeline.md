@@ -753,16 +753,19 @@ from the cached result tables alone. Like `src/04` and `src/05` it takes
   table and its footnote have no cohort blocks; the by-cohort counts and
   proportions are number keys only); cells n (row %). Unknown keeps every
   missing value visible (effectiveness "don't know", unanswered or not shown;
-  stop status unknown with the number of side effects, or the item unanswered,
-  or the drug excluded from stopping analyses: every trazodone and doxepin
-  medication, counted in the footnote, since 2026-11-19).
+  stop status unknown with the number of side effects, or the item unanswered).
+  Trazodone and doxepin medications (`STOP_EXCLUDED_DRUGS`) are left out of the
+  table entirely (owner ruling 2026-11-19, "should just leave them out"); the
+  footnote gives the table's N and the number left out, and the
+  `cross_medications_*` / `cross_left_out_stop_excluded_*` keys carry both.
   Two derived proportions, over medications with a known stop status: of those
   that worked moderately or very well, the share stopped because of side
   effects; of those that did not work at all, the share not stopped. **Their
   95% CIs are a participant cluster bootstrap** (2,000 resamples of
   participants, percentile interval), so the clustering of medications within
   people is respected. The run stops unless each block's total equals the rows
-  of `dat_long` for that group and the `medication_observations_dat_long_*`
+  of `dat_long` for that group less the left-out trazodone and doxepin rows,
+  and that total plus those rows equals the `medication_observations_dat_long_*`
   keys of `docs/manuscript-numbers-current.md`.
 - **Table 5**: predicted probabilities of each outcome category (effectiveness
   not at all / moderately / very well; remission) from the adjusted
