@@ -416,7 +416,7 @@ fit_set_safely <- function(dep, indeps, covs, data) {
 # processes cost a little startup and load only what they are given.
 glmm_workers <- as.integer(Sys.getenv("GLMM_WORKERS", "5"))
 
-fit_family <- function(deps, indeps_list_for, covs, data) {
+fit_family <- function(deps, indeps_list_for, covs, data, prune_job = NULL) {
   # Each job carries its own covariates: `covs`, except that a decomposed
   # covariate's own focal set (start age or the cumulative medication count as
   # its within and between terms) drops that covariate's whole version
@@ -430,6 +430,20 @@ fit_family <- function(deps, indeps_list_for, covs, data) {
     }),
     recursive = FALSE
   )
+  # `prune_job(job, data)` may remove terms that cannot be estimated in a set
+  # (the drug-class family: drop_empty_class_terms(), lib/10.drug_class.r) and
+  # record them as `not_estimable`; it returns every other job unchanged.
+  if (!is.null(prune_job)) {
+    jobs <- map(jobs, prune_job, data = data)
+    pruned <- keep(jobs, ~ length(.x$not_estimable) > 0)
+    if (length(pruned)) {
+      message(
+        "  ", length(pruned), " model set(s) without terms that have no observation in their complete cases: ",
+        paste(unique(map_chr(pruned, ~ paste0(.x$dep, " - ", paste(.x$not_estimable, collapse = ", ")))),
+          collapse = "; ")
+      )
+    }
+  }
 
   todo <- sum(!vapply(jobs, function(j) set_is_cached(j$dep, j$indeps, j$covs, data), logical(1)))
   message("  ", length(jobs), " model sets, ", todo, " to fit, on ", glmm_workers, " workers")
@@ -470,6 +484,13 @@ fit_family <- function(deps, indeps_list_for, covs, data) {
       fit_set_safely(job$dep, job$indeps, job$covs, data)
     }, data = data)
   }
+
+  # The pruned terms travel on the result (not in the per-set cache file), so
+  # src/04 and src/05 can show them as not estimable.
+  fits <- map2(fits, jobs, function(f, j) {
+    if (!is.null(f) && length(j$not_estimable)) attr(f, "not_estimable") <- j$not_estimable
+    f
+  })
 
   # Regroup the flat job list back into one list of sets per outcome
   split(fits, factor(vapply(jobs, function(j) j$dep, character(1)), levels = deps)) %>%
@@ -528,7 +549,13 @@ glmm_models_cov_class <- fit_family(
       list(drug_class_dummy_columns())
     )
   },
-  covs = c(compete_indeps, "phq9", drug_class_dummy_columns()), data = dat_long_class
+  covs = c(compete_indeps, "phq9", drug_class_dummy_columns()), data = dat_long_class,
+  # Trazodone, the only SARI, has no known stop status (stop-item exclusion,
+  # ruling 2026-11-19, lib/15.stop_exclusion.r), so the SARI dummy has no
+  # observation in any model with stopping as outcome or predictor: it is
+  # dropped there (its contrast is not estimable for the stopping outcome) and
+  # kept everywhere else.
+  prune_job = drop_empty_class_terms
 )
 
 # 5. Sensitivity: survey cohort (user ruling 2026-11-09). The adjusted models of

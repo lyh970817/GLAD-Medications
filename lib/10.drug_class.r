@@ -84,6 +84,42 @@ drug_class_labels <- function() {
   )
 }
 
+# The class dummies of one model (focal or covariate) whose class has no
+# observation among the model's complete cases (ID, outcome, focal and
+# covariate columns all known). Since the stop-item exclusion (owner ruling
+# 2026-11-19, lib/15.stop_exclusion.r) trazodone, the only SARI, has no known
+# stop status, so `drug_class_sari` is all 0 in every model with stopping as
+# outcome or predictor. lme4 and ordinal would drop such a column silently
+# (a message, not a warning); dropping it explicitly keeps the formula honest
+# and lets the tables say "not estimable".
+empty_class_dummies <- function(data, dep, indeps, covs) {
+  dummies <- intersect(drug_class_dummy_columns(), c(indeps, covs))
+  if (!length(dummies)) {
+    return(character())
+  }
+  cols <- unique(c("ID", dep, indeps, covs))
+  cc <- stats::complete.cases(as.data.frame(data)[cols])
+  dummies[vapply(dummies, function(d) !any(data[[d]][cc] == 1), logical(1))]
+}
+
+# A fit_family() job (src/02.regression.r) without its empty class dummies,
+# which it records as `not_estimable`. A job with none is returned unchanged,
+# so its cache key (set_cache_path()) and cached fit are untouched.
+drop_empty_class_terms <- function(job, data) {
+  empty <- empty_class_dummies(data, job$dep, job$indeps, job$covs)
+  if (!length(empty)) {
+    return(job)
+  }
+  job$indeps <- setdiff(job$indeps, empty)
+  job$covs <- setdiff(job$covs, empty)
+  if (!length(job$indeps)) {
+    stop("Every focal term of a ", job$dep, " set is an empty class dummy: ", paste(empty, collapse = ", "),
+      call. = FALSE)
+  }
+  job$not_estimable <- empty
+  job
+}
+
 # The class-scoped longitudinal frame: rows of dropped drugs removed (a
 # participant left with no rows leaves), and the class dummies added. The
 # exclusion counts travel as attribute `class_scope`.
