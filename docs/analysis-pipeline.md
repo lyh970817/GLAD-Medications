@@ -748,25 +748,28 @@ from the cached result tables alone. Like `src/04` and `src/05` it takes
 `MANUSCRIPT_OUT_DIR`. Helpers are in `lib/11.clinical_quantities.r`.
 
 - **Table 2** (was Table 4 until 2026-11-11): effectiveness (not at all /
-  moderately / very well / unknown) by stopped because of side effects (not
-  stopped / stopped / unknown), per medication, for the sample overall (the
-  table and its footnote have no cohort blocks; the by-cohort counts and
-  proportions are number keys only); cells n (row %). Unknown keeps every
-  missing value visible (effectiveness "don't know", unanswered or not shown;
-  stop status unknown with the number of side effects, or the item unanswered).
-  Trazodone and doxepin medications (`STOP_EXCLUDED_DRUGS`) are left out of the
-  table entirely (owner ruling 2026-11-19, "should just leave them out"); the
-  footnote gives the table's N and the number left out, and the
-  `cross_medications_*` / `cross_left_out_stop_excluded_*` keys carry both.
+  moderately / very well) by stopped because of side effects (not stopped /
+  stopped), per medication, for the sample overall (the table and its
+  footnote have no cohort blocks; the by-cohort counts and proportions are
+  number keys only); cells n (row %, of the row's medications). Owner rulings
+  2026-11-19: no Unknown row or column, so the table covers only medications
+  with both effectiveness and stop status known, and trazodone and doxepin
+  (`STOP_EXCLUDED_DRUGS`) are left out entirely. The footnote gives the
+  table's N, the records unknown on one or both and the left-out records;
+  the keys `cross_medications_*`, `cross_unknown_{stop,effectiveness,both,either}_*`
+  and `cross_left_out_stop_excluded_*` carry them per group.
   Two derived proportions, over medications with a known stop status: of those
   that worked moderately or very well, the share stopped because of side
   effects; of those that did not work at all, the share not stopped. **Their
   95% CIs are a participant cluster bootstrap** (2,000 resamples of
   participants, percentile interval), so the clustering of medications within
-  people is respected. The run stops unless each block's total equals the rows
-  of `dat_long` for that group less the left-out trazodone and doxepin rows,
-  and that total plus those rows equals the `medication_observations_dat_long_*`
-  keys of `docs/manuscript-numbers-current.md`.
+  people is respected; they are read off the table (the Stopped cells of the
+  Moderately and Very well rows over those rows; the Not at all x Not stopped
+  cell's row %), and the run checks that. The run stops unless, per group,
+  the table total plus the records unknown on at least one plus the left-out
+  trazodone and doxepin rows equals the rows of `dat_long` and the
+  `medication_observations_dat_long_*` keys of
+  `docs/manuscript-numbers-current.md`.
 - **Table 5**: predicted probabilities of each outcome category (effectiveness
   not at all / moderately / very well; remission) from the adjusted
   longitudinal models (for remission the cached `glmm_models_cov` fits, the
