@@ -278,24 +278,23 @@ clinical_table_heading <- function(which) {
 
 # Table 2 footnote. `effective_stopped` and `not_effective_not_stopped` are the
 # overall cells of the two derived proportions ("k / n: est% [lo, hi]").
-# `n_rows` is the number of medications in the table and `excluded_rows` the
+# `n_rows` is the number of medications in the table (effectiveness and stop
+# status both known; owner ruling 2026-11-19: no Unknown row or column),
+# `unknown_rows` the number with one or both unknown and `excluded_rows` the
 # number left out because their drug is excluded from the analyses of stopping
-# (lib/15.stop_exclusion.r; owner ruling 2026-11-19: left out of Table 2, not
-# shown as Unknown).
-cross_table_footnote <- function(effective_stopped, not_effective_not_stopped, n_boot, n_rows, excluded_rows) {
+# (lib/15.stop_exclusion.r).
+cross_table_footnote <- function(effective_stopped, not_effective_not_stopped, n_boot, n_rows, unknown_rows,
+                                 excluded_rows) {
+  fmt <- function(x) formatC(x, format = "d", big.mark = ",")
   paste0(
-    "Medications (rows of the longitudinal frame: participant x named antidepressant taken). The table covers ",
-    formatC(n_rows, format = "d", big.mark = ","), " medication records after leaving out ",
-    paste(sort(STOP_EXCLUDED_DRUGS), collapse = " and "), " (",
-    formatC(excluded_rows, format = "d", big.mark = ","), " records). Columns: stopped ",
-    "because of side effects. Cells: n (row %); the Total row gives the column distribution. Unknown: ",
-    "effectiveness \"don't know\", not answered or not shown; stop status unknown because the number of ",
-    "side effects is unknown (including a side-effect checklist displayed but left with nothing ticked and ",
-    "without the \"No side effects\" box ticked) or the stop item was seen and not answered (a medication ",
-    "with no side effects counts as not stopped). ",
-    stop_exclusion_note(), " Of medications reported as working moderately or very well and with ",
-    "a known stop status, stopped because of side effects: ", effective_stopped,
-    ". Of medications reported as not working at all and with a known stop status, not stopped: ",
+    "Medications (rows of the longitudinal frame: participant x named antidepressant taken). The table covers the ",
+    fmt(n_rows), " medication records with both effectiveness and stopping status known. A further ",
+    fmt(unknown_rows), " records had one or both unknown, and ", fmt(excluded_rows), " ",
+    paste(sort(STOP_EXCLUDED_DRUGS), collapse = " and "), " records were left out. ",
+    stop_exclusion_note(), " Columns: stopped because of side effects (a medication with no side effects counts ",
+    "as not stopped). Cells: n (row %); the Total row gives the column distribution.",
+    " Of medications reported as working moderately or very well, stopped because of side effects: ",
+    effective_stopped, ". Of medications reported as not working at all, not stopped: ",
     not_effective_not_stopped, ". 95% CI by a participant cluster bootstrap (",
     formatC(n_boot, format = "d", big.mark = ","), " resamples of participants, percentile interval), which ",
     "respects the clustering of medications within participants."

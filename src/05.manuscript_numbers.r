@@ -308,8 +308,9 @@ for (v in names(glmm_outcomes)) {
 add_by_cohort("effectiveness_unknown_rows", dat_long,
   function(i) pct_of(sum(is.na(dat_long$effectiveness[i])), length(i)),
   paste0("Rows of `dat_long` with no known effectiveness (\"don't know\", unanswered or not shown; of all rows). ",
-    "Not the Unknown row of Table 2, which leaves out the ", paste(sort(STOP_EXCLUDED_DRUGS), collapse = " and "),
-    " rows (stopped_due_to_se_excluded_rows); its counts are the cross_* keys of manuscript-numbers-clinical.md"))
+    "Table 2 shows only medications with both effectiveness and stop status known and leaves out the ",
+    paste(sort(STOP_EXCLUDED_DRUGS), collapse = " and "), " rows; its unknown counts are the cross_unknown_* keys ",
+    "of manuscript-numbers-clinical.md"))
 
 level_shares <- function(prefix, x, d, levels, labels, what, unit = "rows") {
   for (j in seq_along(levels)) {
